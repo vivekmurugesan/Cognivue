@@ -1,0 +1,16 @@
+# Local environment and secrets
+.env
+secrets/
+docker/dev-secrets/smtp_password
+
+# Build and test output
+node_modules/
+dist/
+coverage/
+e2e/artifacts/
+e2e/test-results/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo

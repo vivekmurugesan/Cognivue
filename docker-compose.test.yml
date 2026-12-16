@@ -1,0 +1,90 @@
+# Test runs (CI and local). Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm api-test
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml run --rm web-test
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml --profile e2e up --abort-on-container-exit --exit-code-from e2e
+
+x-test-env: &test-env
+  ENVIRONMENT: test
+  DB_HOST: postgres
+  DB_NAME: cognivue
+  REDIS_HOST: redis
+  REDIS_DB: "1"
+  S3_ENDPOINT_URL: ""
+
+services:
+  postgres:
+    # Throwaway database on tmpfs: fast and never persisted.
+    volumes: !override
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs: [/var/lib/postgresql/data]
+
+  redis:
+    volumes: !reset []
+    tmpfs: [/data]
+
+  api-test:
+    image: ${REGISTRY:-cognivue}/api-test:${TAG:-local}
+    build:
+      context: ./api
+      target: test
+      secrets: [build_ca]
+      network: ${BUILD_NETWORK:-default}
+    environment: *test-env
+    secrets: [db_owner_password, db_app_password, db_auditor_password, redis_password, mfa_encryption_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    networks: [backend]
+
+  web-test:
+    image: ${REGISTRY:-cognivue}/web-test:${TAG:-local}
+    build:
+      context: ./web
+      target: test
+      secrets: [build_ca]
+      network: ${BUILD_NETWORK:-default}
+    network_mode: none
+
+  # End-to-end smoke test through the edge proxy against the full prod-target stack.
+  e2e:
+    profiles: [e2e]
+    build:
+      context: ./e2e
+      secrets: [build_ca]
+      network: ${BUILD_NETWORK:-default}
+    environment:
+      BASE_URL: http://proxy:80
+      MAILPIT_URL: http://mailer:8025
+    volumes:
+      - ./e2e/artifacts:/e2e/artifacts
+    depends_on:
+      proxy: { condition: service_started }
+      mailer: { condition: service_started }
+      seed: { condition: service_completed_successfully }
+    networks: [edge, backend]
+
+  seed:
+    profiles: [e2e]
+    image: ${REGISTRY:-cognivue}/api:${TAG:-local}
+    command: ["python", "-m", "app.cli", "seed-dev"]
+    environment:
+      <<: *test-env
+      ENVIRONMENT: development
+    secrets: [db_app_password, redis_password, mfa_encryption_key]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [backend]
+
+  # The e2e stack runs the prod-target images without publishing any host ports.
+  proxy:
+    ports: !reset []
+
+  api:
+    environment:
+      ENVIRONMENT: development
+      REDIS_DB: "1"
+
+  mailer:
+    profiles: [e2e]
+    image: axllent/mailpit:v1.27
+    networks: [backend]

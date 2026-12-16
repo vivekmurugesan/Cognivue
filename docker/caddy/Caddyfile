@@ -1,0 +1,35 @@
+# Edge proxy: the platform's single public entry point.
+# SITE_ADDRESS ":80" serves plain HTTP for local use. In staging/production set
+# it to the public hostname (e.g. "app.example.com") and Caddy obtains and
+# renews TLS certificates automatically.
+{
+	admin off
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Only the public API is routed. /metrics and other internal endpoints stay
+	# on the internal networks.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:web:8080}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

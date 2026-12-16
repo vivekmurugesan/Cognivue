@@ -1,0 +1,28 @@
+groups:
+  - name: cognivue
+    rules:
+      - alert: AuditChainBroken
+        expr: cognivue_audit_all_chains_valid == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: An audit chain failed verification (possible tampering).
+      - alert: AuditVerifierStale
+        expr: time() - cognivue_audit_last_verification_timestamp > 1800
+        labels: { severity: warning }
+        annotations:
+          summary: The audit chain has not been verified for 30 minutes.
+      - alert: ApiHighErrorRate
+        expr: >
+          sum(rate(cognivue_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(cognivue_http_requests_total[5m])), 1) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 5% of API requests are failing.
+      - alert: ApiTargetDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The API is not responding to metric scrapes.
