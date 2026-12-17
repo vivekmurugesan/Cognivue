@@ -32,6 +32,12 @@ RUN npm run build
 
 # --- prod: static files on unprivileged nginx ---------------------------------------
 FROM ${NGINX_IMAGE} AS prod
+# Pick up Alpine security fixes published after the base image was built.
+USER root
+RUN --mount=type=secret,id=build_ca \
+    if [ -s /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi; \
+    apk upgrade --no-cache
+USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
