@@ -1,0 +1,99 @@
+# Staging / production overrides. Usage on the host:
+#
+#   export REGISTRY=ghcr.io/<owner>/cognivue TAG=<git-sha> SECRETS_DIR=/etc/cognivue/secrets
+#   export SITE_ADDRESS=app.example.com PUBLIC_BASE_URL=https://app.example.com
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+#
+# Images are never built on the host: the exact images CI built and scanned are
+# pulled by tag. See docs/operations/deployment.md.
+
+# Production settings shared by every service built from the API image.
+x-prod-env: &prod-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
+  COOKIE_SECURE: "true"
+  ENABLE_DOCS: "false"
+
+x-prod: &prod
+  pull_policy: ${PULL_POLICY:-always}
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  proxy:
+    <<: *prod
+    cap_add: [NET_BIND_SERVICE]
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the public hostname}
+      WEB_UPSTREAM: web:8080
+    deploy:
+      resources: { limits: { cpus: "0.5", memory: 256M } }
+
+  web:
+    <<: *prod
+    deploy:
+      resources: { limits: { cpus: "0.5", memory: 128M } }
+
+  api:
+    <<: *prod
+    environment:
+      <<: *prod-env
+      SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_STARTTLS: "true"
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+    secrets: [db_app_password, redis_password, s3_secret_key, mfa_encryption_key, smtp_password]
+    deploy:
+      resources: { limits: { cpus: "2", memory: 1G } }
+
+  migrate:
+    pull_policy: ${PULL_POLICY:-always}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment: *prod-env
+
+  storage-init:
+    pull_policy: ${PULL_POLICY:-always}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment: *prod-env
+
+  audit:
+    <<: *prod
+    environment: *prod-env
+    deploy:
+      resources: { limits: { cpus: "0.25", memory: 256M } }
+
+  # Official images need to switch users at start-up, so they keep their
+  # default capabilities; they are reachable only on the internal network.
+  postgres:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources: { limits: { cpus: "2", memory: 2G } }
+
+  redis:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources: { limits: { cpus: "0.5", memory: 512M } }
+
+  object-storage:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources: { limits: { cpus: "1", memory: 1G } }
+
+secrets:
+  smtp_password: { file: "${SECRETS_DIR:?set SECRETS_DIR}/smtp_password" }

@@ -80,9 +80,9 @@ Compose **profiles** keep optional parts out of the default start-up (for exampl
 | `api` | 0 | Core backend: identity, tenancy, authoring, candidates, billing |
 | `postgres` | 0 | Primary database with row-level security |
 | `redis` | 0 | Sessions, rate limits, queue backend |
-| `object-storage` (S3-compatible, e.g. MinIO) | 0 | Code artifacts, snapshots, report exports |
+| `object-storage` (S3-compatible; SeaweedFS, see ADR 0006) | 0 | Code artifacts, snapshots, report exports |
 | `mailer` (local mail catcher in dev) | 1 | Invitation and OTP email; real provider in staging/prod |
-| `audit` | 1 | Append-only audit log writer |
+| `audit` | 1 | Continuous verification of the append-only, hash-chained audit log (records are written in the API's transaction; see ADR 0005) |
 | `worker` | 3 | Background jobs: autosave compaction, notifications, test runs |
 | `sandbox-runner` | 3 | Launches isolated per-run code containers |
 | `ai-gateway` | 4 | Candidate AI assistance gateway |
@@ -163,7 +163,7 @@ For staging and the pilot, the platform is deployed with Docker Compose on harde
 - Session management with configurable inactivity expiry.
 - **Append-only audit log service:** write-only for tenant users, tamper-evident (hash-chained or WORM-backed). Every later module uses it.
 - Email service integration for invitations and notifications; a `mailer` mail-catcher container in development and tests.
-- `audit` service added to Docker Compose.
+- `audit` service added to Docker Compose (audit chain verifier).
 - Screens: Login, User management, org settings (branding, retention placeholders, permitted model options).
 
 **Exit criteria**

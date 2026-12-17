@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: cognivue
+    folder: Cognivue
+    type: file
+    options:
+      path: /etc/grafana/provisioning/dashboards

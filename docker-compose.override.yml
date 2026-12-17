@@ -1,0 +1,89 @@
+# Local development overrides (applied automatically by `docker compose up`).
+# Hot reload for the API and web, a mail catcher, and debug ports.
+
+services:
+  proxy:
+    environment:
+      WEB_UPSTREAM: web:5173
+
+  # Dev images get their own tags so they never overwrite the prod-target images.
+  web:
+    image: ${REGISTRY:-cognivue}/web-dev:${TAG:-local}
+    build:
+      target: dev
+    read_only: false
+    volumes:
+      - ./web:/app
+      - web-node-modules:/app/node_modules
+
+  api:
+    image: ${REGISTRY:-cognivue}/api-dev:${TAG:-local}
+    build:
+      target: dev
+    read_only: false
+    volumes:
+      - ./api:/app
+    ports:
+      - "127.0.0.1:${API_DEBUG_PORT:-8000}:8000"
+
+  migrate:
+    image: ${REGISTRY:-cognivue}/api-dev:${TAG:-local}
+    build:
+      target: dev
+    volumes:
+      - ./api:/app
+
+  audit:
+    image: ${REGISTRY:-cognivue}/api-dev:${TAG:-local}
+    build:
+      target: dev
+    volumes:
+      - ./api:/app
+    environment:
+      AUDIT_VERIFY_INTERVAL_SECONDS: "60"
+
+  # Creates demo tenants and users once the schema exists (password in README).
+  seed:
+    build:
+      context: ./api
+      target: dev
+      secrets: [build_ca]
+      network: ${BUILD_NETWORK:-default}
+    image: ${REGISTRY:-cognivue}/api-dev:${TAG:-local}
+    command: ["python", "-m", "app.cli", "seed-dev"]
+    environment:
+      ENVIRONMENT: development
+      DB_HOST: postgres
+      REDIS_HOST: redis
+    secrets: [db_app_password, redis_password, mfa_encryption_key]
+    volumes:
+      - ./api:/app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [backend]
+
+  mailer:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    networks: [backend, edge]
+
+  # Debug ports. A container must also join a non-internal network to publish ports.
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    networks: [backend, edge]
+
+  object-storage:
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    networks: [backend, edge]
+
+  storage-init:
+    image: ${REGISTRY:-cognivue}/api-dev:${TAG:-local}
+    build:
+      target: dev
+
+volumes:
+  web-node-modules: {}
