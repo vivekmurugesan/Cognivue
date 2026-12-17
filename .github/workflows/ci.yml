@@ -94,20 +94,16 @@ jobs:
         run: echo "REGISTRY=${REGISTRY,,}" >> "$GITHUB_ENV"
       - name: Build prod-target images
         run: docker compose -f docker-compose.yml build api web
-      - name: Scan API image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: ${{ env.REGISTRY }}/api:${{ env.TAG }}
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-      - name: Scan web image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: ${{ env.REGISTRY }}/web:${{ env.TAG }}
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+      # Trivy runs from its official image (pinned) against the locally built images.
+      - name: Scan images for critical vulnerabilities
+        run: |
+          for image in api web; do
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.69.3 image --quiet --no-progress \
+              --severity CRITICAL --ignore-unfixed --exit-code 1 \
+              "$REGISTRY/$image:$TAG"
+          done
       - name: Push to GitHub Container Registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
